@@ -876,7 +876,7 @@ export const miniPoolApp: StationApp = {
         gctx.lineWidth = 2.4;
         gctx.beginPath();
         gctx.moveTo(aim.hitBall.x, aim.hitBall.y);
-        gctx.lineTo(aim.hitBall.x + aim.targetDirX * 34, aim.hitBall.y + aim.targetDirY * 34);
+        gctx.lineTo(aim.hitBall.x + aim.targetDirX * 20, aim.hitBall.y + aim.targetDirY * 20);
         gctx.stroke();
 
         // Short follow/stun/draw indicator stub
