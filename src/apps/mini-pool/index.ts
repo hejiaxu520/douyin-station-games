@@ -529,7 +529,7 @@ export const miniPoolApp: StationApp = {
             pctx.fillRect(tx - 10, ty - 10, tw + 20, th + 20);
             pctx.fillStyle = '#1B7A69';
             pctx.fillRect(tx, ty, tw, th);
-            const demoColors = ['#FFFDF9', '#EE5A42', '#F5B82E', '#3B78D8', '#E86A92'];
+            const demoColors = ['#FFFDF9', '#EE5A42', '#222428', '#3B78D8', '#E86A92'];
             demoColors.forEach((c, idx) => {
               const bx = tx + tw * (0.2 + idx * 0.15);
               const by = ty + th * (idx % 2 === 0 ? 0.42 : 0.62);
@@ -802,7 +802,7 @@ export const miniPoolApp: StationApp = {
         gctx.fillStyle = b.accent;
         gctx.fill();
 
-        gctx.fillStyle = b.isGold ? '#7C4200' : '#2B211A';
+        gctx.fillStyle = b.isGold ? '#7C4200' : b.label === '8' ? '#111111' : '#2B211A';
         gctx.font = '900 8px "PingFang SC", "Microsoft YaHei", sans-serif';
         gctx.textAlign = 'center';
         gctx.textBaseline = 'middle';
@@ -813,6 +813,12 @@ export const miniPoolApp: StationApp = {
           gctx.lineWidth = 1.6;
           gctx.beginPath();
           gctx.arc(x, y, r - 0.8, 0, Math.PI * 2);
+          gctx.stroke();
+        } else if (b.label === '8') {
+          gctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+          gctx.lineWidth = 1.2;
+          gctx.beginPath();
+          gctx.arc(x, y, r - 0.7, 0, Math.PI * 2);
           gctx.stroke();
         }
       } else if (!shotInProgress && !isAiming && !b.pocketed) {
@@ -850,9 +856,9 @@ export const miniPoolApp: StationApp = {
       const aim = computeAimPreview(cue, dirX, dirY, balls, tipX, tipY);
 
       gctx.save();
-      // Short main cue aim line (capped so long shots still require real aim judgment)
+      // Balanced medium-short cue aim line
       const ghostDist = Math.hypot(aim.ghostX - cue.x, aim.ghostY - cue.y);
-      const maxCueLine = 105;
+      const maxCueLine = 128;
       const drawLen = aim.hitType === 'none' ? maxCueLine : Math.min(ghostDist, maxCueLine);
       gctx.setLineDash([4, 5]);
       gctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
@@ -863,20 +869,20 @@ export const miniPoolApp: StationApp = {
       gctx.stroke();
       gctx.setLineDash([]);
 
-      if (aim.hitType !== 'none' && ghostDist <= 185) {
-        gctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      if (aim.hitType !== 'none' && ghostDist <= 210) {
+        gctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
         gctx.lineWidth = 1.4;
         gctx.beginPath();
         gctx.arc(aim.ghostX, aim.ghostY, BALL_R, 0, Math.PI * 2);
         gctx.stroke();
       }
 
-      if (aim.hitType === 'ball' && ghostDist <= 185 && aim.targetDirX !== undefined && aim.targetDirY !== undefined && aim.hitBall) {
+      if (aim.hitType === 'ball' && ghostDist <= 210 && aim.targetDirX !== undefined && aim.targetDirY !== undefined && aim.hitBall) {
         gctx.strokeStyle = '#FFD166';
         gctx.lineWidth = 2.4;
         gctx.beginPath();
         gctx.moveTo(aim.hitBall.x, aim.hitBall.y);
-        gctx.lineTo(aim.hitBall.x + aim.targetDirX * 20, aim.hitBall.y + aim.targetDirY * 20);
+        gctx.lineTo(aim.hitBall.x + aim.targetDirX * 42, aim.hitBall.y + aim.targetDirY * 42);
         gctx.stroke();
 
         // Short follow/stun/draw indicator stub
@@ -886,17 +892,17 @@ export const miniPoolApp: StationApp = {
           gctx.setLineDash([3, 3]);
           gctx.beginPath();
           gctx.moveTo(aim.ghostX, aim.ghostY);
-          gctx.lineTo(aim.ghostX + aim.cuePostDirX * 26, aim.ghostY + aim.cuePostDirY * 26);
+          gctx.lineTo(aim.ghostX + aim.cuePostDirX * 34, aim.ghostY + aim.cuePostDirY * 34);
           gctx.stroke();
           gctx.setLineDash([]);
         }
       } else if (aim.hitType === 'rail' && aim.targetDirX !== undefined && aim.targetDirY !== undefined && Math.abs(tipX) > 0.25) {
-        // Short rail bounce direction hint only when English is applied (no free full-table bank laser)
+        // Short rail bounce direction hint only when English is applied
         gctx.strokeStyle = 'rgba(122, 229, 130, 0.85)';
         gctx.lineWidth = 2;
         gctx.beginPath();
         gctx.moveTo(aim.ghostX, aim.ghostY);
-        gctx.lineTo(aim.ghostX + aim.targetDirX * 38, aim.ghostY + aim.targetDirY * 38);
+        gctx.lineTo(aim.ghostX + aim.targetDirX * 48, aim.ghostY + aim.targetDirY * 48);
         gctx.stroke();
       }
 
@@ -1048,12 +1054,21 @@ export const miniPoolApp: StationApp = {
             size: 5,
             includeRing: true,
           });
+          const potLabel =
+            shotPocketed >= 2
+              ? `一杆 ${shotPocketed} 连进!`
+              : pBall.label === '8'
+                ? '黑八入袋!'
+                : pBall.isGold
+                  ? '金球入袋!'
+                  : '进洞!';
+          const potColor = pBall.label === '8' ? '#222428' : pBall.isGold || shotPocketed >= 2 ? '#D97706' : '#1B7A69';
           texts.push({
             x: Math.max(46, Math.min(TABLE_W - 46, pBall.sinkX)),
             y: Math.max(30, pBall.sinkY - 10),
             vy: -42,
-            text: shotPocketed >= 2 ? `一杆 ${shotPocketed} 连进!` : pBall.isGold ? '金球入袋!' : '进洞!',
-            color: pBall.isGold || shotPocketed >= 2 ? '#D97706' : '#1B7A69',
+            text: potLabel,
+            color: potColor,
             size: shotPocketed >= 2 ? 17 : 14,
             life: 0,
             maxLife: 0.9,
