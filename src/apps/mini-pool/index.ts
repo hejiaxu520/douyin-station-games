@@ -10,12 +10,12 @@ import {
 import { generatePosterDataUrl } from '../../kit/poster';
 import { safeGetJson, safeSetJson } from '../../kit/storage';
 import type { StationApp, StationContext } from '../../kit/types';
+import { LEVELS, type PoolLevel, TIERS, type TierId } from './levels';
 import {
   BALL_R,
   type Ball,
   CUE_HOME_X,
   CUE_HOME_Y,
-  MAX_SHOT_SPEED,
   POCKETS,
   TABLE_H,
   TABLE_W,
@@ -23,110 +23,52 @@ import {
   computeAimPreview,
   findSafeCueSpot,
   stepPhysics,
+  strikeCueBall,
 } from './physics';
 
-interface RackSpec {
-  name: string;
-  tip: string;
-  balls: { x: number; y: number; color: string; accent: string; label: string; gold?: boolean }[];
+interface SavedProgress {
+  clearedIds: string[];
+  bestCombo: number;
 }
 
-interface SavedBest {
-  bestTotalStrokes: number | null;
-}
-
-const SAVE_KEY = 'station_mini_pool_v1';
+const SAVE_KEY = 'station_mini_pool_v2';
 const FRAME_THICKNESS = 18;
-const MAX_PULL_PX = 128;
-const MIN_PULL_PX = 14;
+const MAX_PULL_PX = 104;
+const MIN_PULL_PX = 12;
 
-const PALETTE = [
-  { color: '#EE5A42', accent: '#FFF2EE', label: '1' },
-  { color: '#F4A236', accent: '#FFF8E8', label: '2' },
-  { color: '#3B78D8', accent: '#EFF5FF', label: '3' },
-  { color: '#9B6EE0', accent: '#F6F0FF', label: '4' },
-  { color: '#38B088', accent: '#ECFAF4', label: '5' },
-  { color: '#E86A92', accent: '#FFF0F5', label: '6' },
-  { color: '#E06D3C', accent: '#FFF3EC', label: '7' },
-];
+function describeSpin(tx: number, ty: number): string {
+  const parts: string[] = [];
+  if (ty <= -0.28) parts.push('高杆');
+  else if (ty >= 0.28) parts.push('低杆');
+  if (tx <= -0.28) parts.push('左塞');
+  else if (tx >= 0.28) parts.push('右塞');
+  return parts.length > 0 ? parts.join('+') : '中杆';
+}
 
-const RACKS: RackSpec[] = [
-  {
-    name: '经典开局 · 6 球三角阵',
-    tip: '任一位置向后拉杆蓄力，瞄准尖端冲散球堆！',
-    balls: (() => {
-      const cx = TABLE_W / 2;
-      const topY = 128;
-      const d = BALL_R * 2.1;
-      const dy = d * 0.87;
-      return [
-        { x: cx, y: topY + dy * 2, ...PALETTE[0] },
-        { x: cx - d * 0.5, y: topY + dy, ...PALETTE[1] },
-        { x: cx + d * 0.5, y: topY + dy, ...PALETTE[2] },
-        { x: cx - d, y: topY, ...PALETTE[3] },
-        { x: cx, y: topY, color: '#F5B82E', accent: '#FFFCE6', label: '8', gold: true },
-        { x: cx + d, y: topY, ...PALETTE[4] },
-      ];
-    })(),
-  },
-  {
-    name: '双廊狙击 · 7 球通道阵',
-    tip: '两侧球正对袋口，试试连进解压感',
-    balls: [
-      { x: 46, y: 66, ...PALETTE[0] },
-      { x: TABLE_W - 46, y: 66, ...PALETTE[1] },
-      { x: 46, y: 174, ...PALETTE[2] },
-      { x: TABLE_W - 46, y: 174, ...PALETTE[3] },
-      { x: TABLE_W / 2, y: 138, color: '#F5B82E', accent: '#FFFCE6', label: '8', gold: true },
-      { x: TABLE_W / 2 - 34, y: 98, ...PALETTE[4] },
-      { x: TABLE_W / 2 + 34, y: 98, ...PALETTE[5] },
-    ],
-  },
-  {
-    name: '一杆爆裂 · 8 球菱形阵',
-    tip: '终局大爆散，看你一杆最多能进几颗',
-    balls: (() => {
-      const cx = TABLE_W / 2;
-      const cy = 128;
-      const d = BALL_R * 2.12;
-      return [
-        { x: cx, y: cy + d * 2, ...PALETTE[0] },
-        { x: cx - d * 0.65, y: cy + d, ...PALETTE[1] },
-        { x: cx + d * 0.65, y: cy + d, ...PALETTE[2] },
-        { x: cx - d * 1.3, y: cy, ...PALETTE[3] },
-        { x: cx, y: cy, color: '#F5B82E', accent: '#FFFCE6', label: '8', gold: true },
-        { x: cx + d * 1.3, y: cy, ...PALETTE[4] },
-        { x: cx - d * 0.65, y: cy - d, ...PALETTE[5] },
-        { x: cx + d * 0.65, y: cy - d, ...PALETTE[6] },
-      ];
-    })(),
-  },
-];
-
-function getRank(strokes: number, clearedAll: boolean, bestCombo: number): {
+function getRank(clearedCount: number, totalFouls: number, bestCombo: number): {
   title: string;
   stamp: string;
   comment: string;
 } {
-  if (clearedAll && strokes <= 10) {
+  if (clearedCount >= LEVELS.length) {
     return {
-      title: '一杆清台大魔王',
-      stamp: '封神杆法',
-      comment: '球桌是你的主场，这走位连台球厅老板都得递巧克粉！',
+      title: '九关大满贯杆神',
+      stamp: '通关封神',
+      comment: '高低杆、加塞、顺序收台样样精通，台球厅老板见了都服！',
     };
   }
-  if (clearedAll && (strokes <= 15 || bestCombo >= 3)) {
+  if (clearedCount >= 6 || bestCombo >= 3) {
     return {
-      title: '角度魔术师',
-      stamp: '丝滑清台',
-      comment: '双线预判玩得飞起，一杆落袋的声响听得太解压了。',
+      title: '加塞魔术大师',
+      stamp: '高手认证',
+      comment: '不仅打得准，还懂控线走位，离全通关只差临门一杆。',
     };
   }
-  if (clearedAll) {
+  if (clearedCount >= 2 && totalFouls <= 2) {
     return {
       title: '稳健杆法家',
-      stamp: '全盘清空',
-      comment: '不急不躁稳稳收袋，每一杆都有自己的小节奏！',
+      stamp: '手感丝滑',
+      comment: '节奏稳得很，建议再挑战一下【一杆残局】练练左右塞！',
     };
   }
   return {
@@ -140,13 +82,14 @@ export const miniPoolApp: StationApp = {
   meta: {
     id: 'pool',
     title: '一杆解压局',
-    subtitle: '迷你台球馆',
+    subtitle: '迷你台球馆 v2',
     accent: '#1B7A69',
     tag: '打台球',
   },
 
   mount(ctx: StationContext) {
-    const saved = safeGetJson<SavedBest>(SAVE_KEY, { bestTotalStrokes: null });
+    const saved = safeGetJson<SavedProgress>(SAVE_KEY, { clearedIds: [], bestCombo: 0 });
+    const clearedSet = new Set<string>(saved.clearedIds);
     ctx.setStageTheme('#F2ECE1', '#2B211A');
 
     const root = document.createElement('div');
@@ -154,59 +97,119 @@ export const miniPoolApp: StationApp = {
     root.innerHTML = `
       <div class="mp-header">
         <div>
-          <span class="mp-kicker">迷你台球馆 · 9:16 爽感版</span>
+          <span class="mp-kicker">迷你台球馆 v2 · 高低杆/加塞/残局</span>
           <h1 class="mp-title">一杆解压局</h1>
         </div>
-        <div class="mp-rack-pill" id="mp-rack-pill">第 1 / ${RACKS.length} 台</div>
+        <div class="mp-rack-pill" id="mp-progress-pill">已通关 0 / ${LEVELS.length}</div>
+      </div>
+      <div class="mp-tier-bar">
+        <div class="mp-tier-pills" id="mp-tier-pills"></div>
+        <div class="mp-lvl-dots" id="mp-lvl-dots"></div>
       </div>
       <div class="mp-metrics">
-        <div class="mp-metric"><small>本台剩余</small><strong class="accent" id="mp-remain">6</strong></div>
-        <div class="mp-metric"><small>总杆数</small><strong id="mp-strokes">0</strong></div>
-        <div class="mp-metric"><small>一杆最高进</small><strong id="mp-best-combo">0</strong></div>
+        <div class="mp-metric"><small id="mp-m1-label">本台剩余</small><strong class="accent" id="mp-m1-val">6</strong></div>
+        <div class="mp-metric"><small id="mp-m2-label">本台杆数</small><strong id="mp-m2-val">0</strong></div>
+        <div class="mp-metric"><small id="mp-m3-label">最高连进</small><strong id="mp-m3-val">0</strong></div>
       </div>
       <div class="mp-table-wrap">
         <canvas class="mp-canvas" id="mp-canvas"></canvas>
         <div class="mp-toast" id="mp-toast"></div>
+        <div class="mp-spin-popover" id="mp-spin-popover">
+          <div class="mp-spin-head">
+            <span>母球击点</span>
+            <button type="button" class="mp-spin-close" id="mp-spin-close">×</button>
+          </div>
+          <div class="mp-spin-pad" id="mp-spin-pad">
+            <span class="mp-spin-axis-label top">高</span>
+            <span class="mp-spin-axis-label bot">低</span>
+            <span class="mp-spin-axis-label left">左</span>
+            <span class="mp-spin-axis-label right">右</span>
+            <div class="mp-spin-dot" id="mp-spin-dot"></div>
+          </div>
+          <div class="mp-spin-footer">
+            <span class="mp-spin-tag" id="mp-spin-tag">中杆</span>
+            <button type="button" class="mp-spin-center-btn" id="mp-spin-reset">回中</button>
+          </div>
+        </div>
+        <div class="mp-fail-banner" id="mp-fail-banner" style="display:none">
+          <span id="mp-fail-text">差一点点，调整力度或击点再试！</span>
+          <button type="button" id="mp-fail-retry">秒重开</button>
+        </div>
       </div>
-      <div class="mp-rack-label" id="mp-rack-label">${RACKS[0].name}</div>
+      <div class="mp-rack-label">
+        <span id="mp-rack-name">经典开局</span>
+        <span class="mp-rack-pill" id="mp-spin-hint" style="display:none"></span>
+      </div>
       <div class="mp-actions">
+        <button type="button" class="mp-spin-trigger" id="mp-spin-trigger" title="调整母球高低杆和左右塞">
+          <span class="mp-spin-mini-ball"><span class="mp-spin-mini-dot" id="mp-mini-dot"></span></span>
+          <span id="mp-mini-label">中杆</span>
+        </button>
         <button type="button" class="mp-btn secondary" id="mp-reset-btn">重摆本台</button>
-        <button type="button" class="mp-btn primary" id="mp-cert-btn">出段位证</button>
+        <button type="button" class="mp-btn primary" id="mp-cert-btn">段位证</button>
       </div>
     `;
     ctx.container.appendChild(root);
 
-    const rackPillEl = root.querySelector<HTMLDivElement>('#mp-rack-pill')!;
-    const remainEl = root.querySelector<HTMLElement>('#mp-remain')!;
-    const strokesEl = root.querySelector<HTMLElement>('#mp-strokes')!;
-    const bestComboEl = root.querySelector<HTMLElement>('#mp-best-combo')!;
-    const rackLabelEl = root.querySelector<HTMLDivElement>('#mp-rack-label')!;
+    const progressPill = root.querySelector<HTMLDivElement>('#mp-progress-pill')!;
+    const tierPillsEl = root.querySelector<HTMLDivElement>('#mp-tier-pills')!;
+    const lvlDotsEl = root.querySelector<HTMLDivElement>('#mp-lvl-dots')!;
+    const m1Label = root.querySelector<HTMLElement>('#mp-m1-label')!;
+    const m1Val = root.querySelector<HTMLElement>('#mp-m1-val')!;
+    const m2Label = root.querySelector<HTMLElement>('#mp-m2-label')!;
+    const m2Val = root.querySelector<HTMLElement>('#mp-m2-val')!;
+    const m3Label = root.querySelector<HTMLElement>('#mp-m3-label')!;
+    const m3Val = root.querySelector<HTMLElement>('#mp-m3-val')!;
+    const rackNameEl = root.querySelector<HTMLSpanElement>('#mp-rack-name')!;
+    const spinHintEl = root.querySelector<HTMLSpanElement>('#mp-spin-hint')!;
     const toastEl = root.querySelector<HTMLDivElement>('#mp-toast')!;
     const canvas = root.querySelector<HTMLCanvasElement>('#mp-canvas')!;
     const resetBtn = root.querySelector<HTMLButtonElement>('#mp-reset-btn')!;
     const certBtn = root.querySelector<HTMLButtonElement>('#mp-cert-btn')!;
-    const gctx = canvas.getContext('2d')!;
+    const failBanner = root.querySelector<HTMLDivElement>('#mp-fail-banner')!;
+    const failRetryBtn = root.querySelector<HTMLButtonElement>('#mp-fail-retry')!;
 
+    // Spin picker elements
+    const spinTrigger = root.querySelector<HTMLButtonElement>('#mp-spin-trigger')!;
+    const spinPopover = root.querySelector<HTMLDivElement>('#mp-spin-popover')!;
+    const spinClose = root.querySelector<HTMLButtonElement>('#mp-spin-close')!;
+    const spinPad = root.querySelector<HTMLDivElement>('#mp-spin-pad')!;
+    const spinDot = root.querySelector<HTMLDivElement>('#mp-spin-dot')!;
+    const spinTag = root.querySelector<HTMLSpanElement>('#mp-spin-tag')!;
+    const spinReset = root.querySelector<HTMLButtonElement>('#mp-spin-reset')!;
+    const miniDot = root.querySelector<HTMLSpanElement>('#mp-mini-dot')!;
+    const miniLabel = root.querySelector<HTMLSpanElement>('#mp-mini-label')!;
+
+    const gctx = canvas.getContext('2d')!;
     let width = 300;
     let height = 400;
     let scale = 1;
     let originX = 0;
     let originY = 0;
 
-    let rackIdx = 0;
+    // Spin state (tipX: -1 left .. +1 right; tipY: -1 top/follow .. +1 bottom/draw)
+    let tipX = 0;
+    let tipY = 0;
+    let spinDragging = false;
+
+    // Level & gameplay state
+    let levelIdx = 0;
     let balls: Ball[] = [];
+    let preShotSnapshot: Map<number, { x: number; y: number }> = new Map();
     let particles: Particle[] = [];
     let texts: FloatingText[] = [];
     let totalStrokes = 0;
     let rackStrokes = 0;
     let totalPocketed = 0;
+    let totalFouls = 0;
     let shotPocketed = 0;
-    let bestCombo = 0;
+    let bestCombo = saved.bestCombo;
+    let firstHitBallOrder: number | null = null;
+    let shotRequiredOrder: number | null = null;
     let shotInProgress = false;
     let pendingAdvanceTimer = 0;
     let pendingScratch = false;
-    let clearedAll = false;
-    let rackRecords: { name: string; strokes: number }[] = [];
+    let puzzleFailed = false;
 
     let isAiming = false;
     let dragAnchor = { x: 0, y: 0 };
@@ -221,46 +224,200 @@ export const miniPoolApp: StationApp = {
     let lastFrame = performance.now();
     let elapsed = 0;
 
+    function currentLevel(): PoolLevel {
+      return LEVELS[levelIdx];
+    }
+
+    function syncSpinUi(): void {
+      const pctX = 50 + tipX * 36;
+      const pctY = 50 + tipY * 36;
+      spinDot.style.left = `${pctX}%`;
+      spinDot.style.top = `${pctY}%`;
+      miniDot.style.left = `${pctX}%`;
+      miniDot.style.top = `${pctY}%`;
+      const desc = describeSpin(tipX, tipY);
+      spinTag.textContent = desc;
+      miniLabel.textContent = desc;
+    }
+
+    function updateSpinFromPointer(clientX: number, clientY: number): void {
+      const rect = spinPad.getBoundingClientRect();
+      const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = ((clientY - rect.top) / rect.height) * 2 - 1;
+      const len = Math.hypot(nx, ny);
+      const maxR = 0.86;
+      let cx = nx;
+      let cy = ny;
+      if (len > maxR) {
+        cx = (nx / len) * maxR;
+        cy = (ny / len) * maxR;
+      }
+      // Subtle snap to dead-center when very close
+      if (Math.hypot(cx, cy) < 0.14) {
+        cx = 0;
+        cy = 0;
+      }
+      tipX = Math.max(-1, Math.min(1, cx / maxR));
+      tipY = Math.max(-1, Math.min(1, cy / maxR));
+      syncSpinUi();
+    }
+
+    spinTrigger.addEventListener('click', () => {
+      sfx.click();
+      spinPopover.classList.toggle('open');
+    });
+    spinClose.addEventListener('click', () => {
+      sfx.click();
+      spinPopover.classList.remove('open');
+    });
+    spinReset.addEventListener('click', () => {
+      sfx.click();
+      tipX = 0;
+      tipY = 0;
+      syncSpinUi();
+    });
+    spinPad.addEventListener('pointerdown', (e) => {
+      spinDragging = true;
+      try {
+        spinPad.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      updateSpinFromPointer(e.clientX, e.clientY);
+    });
+    spinPad.addEventListener('pointermove', (e) => {
+      if (!spinDragging) return;
+      updateSpinFromPointer(e.clientX, e.clientY);
+    });
+    spinPad.addEventListener('pointerup', () => {
+      spinDragging = false;
+    });
+    spinPad.addEventListener('pointercancel', () => {
+      spinDragging = false;
+    });
+
     function showToast(msg: string): void {
       toastEl.textContent = msg;
       toastEl.classList.add('visible');
       window.clearTimeout(toastTimer);
-      toastTimer = window.setTimeout(() => toastEl.classList.remove('visible'), 1700);
+      toastTimer = window.setTimeout(() => toastEl.classList.remove('visible'), 2100);
     }
 
     function getCue(): Ball {
       return balls[0];
     }
 
-    function remainingObjectBalls(): number {
-      return balls.filter((b) => !b.isCue && !b.pocketed).length;
+    function remainingObjectBalls(): Ball[] {
+      return balls.filter((b) => !b.isCue && !b.pocketed);
+    }
+
+    function getRequiredOrder(): number | null {
+      const rem = remainingObjectBalls();
+      if (rem.length === 0) return null;
+      return Math.min(...rem.map((b) => b.order));
+    }
+
+    function renderTierControls(): void {
+      const cur = currentLevel();
+      tierPillsEl.innerHTML = '';
+      TIERS.forEach((tier) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `mp-tier-btn ${cur.tier === tier.id ? 'active' : ''}`;
+        btn.textContent = tier.label;
+        btn.addEventListener('click', () => {
+          sfx.click();
+          const firstIdx = LEVELS.findIndex((l) => l.tier === tier.id);
+          if (firstIdx >= 0) loadLevel(firstIdx, true);
+        });
+        tierPillsEl.appendChild(btn);
+      });
+
+      const tierLevels = LEVELS.map((l, idx) => ({ l, idx })).filter((x) => x.l.tier === cur.tier);
+      lvlDotsEl.innerHTML = '';
+      tierLevels.forEach(({ l, idx }, i) => {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = `mp-lvl-dot ${idx === levelIdx ? 'active' : ''} ${clearedSet.has(l.id) ? 'cleared' : ''}`;
+        dot.textContent = String(i + 1);
+        dot.title = l.name;
+        dot.addEventListener('click', () => {
+          sfx.click();
+          loadLevel(idx, true);
+        });
+        lvlDotsEl.appendChild(dot);
+      });
     }
 
     function syncHud(): void {
-      rackPillEl.textContent = `第 ${rackIdx + 1} / ${RACKS.length} 台`;
-      remainEl.textContent = String(remainingObjectBalls());
-      strokesEl.textContent = String(totalStrokes);
-      bestComboEl.textContent = String(bestCombo);
-      rackLabelEl.textContent = RACKS[rackIdx].name;
+      const lv = currentLevel();
+      const rem = remainingObjectBalls();
+      progressPill.textContent = `已通关 ${clearedSet.size} / ${LEVELS.length}`;
+      rackNameEl.textContent = lv.name;
+
+      if (lv.recommendedSpin) {
+        spinHintEl.style.display = 'inline-block';
+        spinHintEl.textContent = lv.recommendedSpin;
+      } else {
+        spinHintEl.style.display = 'none';
+      }
+
+      if (lv.ordered) {
+        const nextOrd = getRequiredOrder();
+        m1Label.textContent = '下一目标';
+        m1Val.textContent = nextOrd !== null ? `${nextOrd}号` : '清空';
+        m1Val.className = 'accent';
+      } else {
+        m1Label.textContent = '本台剩余';
+        m1Val.textContent = String(rem.length);
+        m1Val.className = 'accent';
+      }
+
+      if (lv.shotLimit !== undefined) {
+        const left = Math.max(0, lv.shotLimit - rackStrokes);
+        m2Label.textContent = '剩余杆数';
+        m2Val.textContent = `${left} 杆`;
+        m2Val.className = left === 0 && rem.length > 0 ? 'warn' : '';
+      } else {
+        m2Label.textContent = '本台杆数';
+        m2Val.textContent = String(rackStrokes);
+        m2Val.className = '';
+      }
+
+      m3Label.textContent = lv.ordered ? '犯规次数' : '最高连进';
+      m3Val.textContent = lv.ordered ? String(totalFouls) : String(bestCombo);
+      m3Val.className = lv.ordered && totalFouls > 0 ? 'warn' : '';
+
+      renderTierControls();
     }
 
-    function loadRack(index: number, showTip = true): void {
+    function loadLevel(index: number, showTip = true): void {
       window.clearTimeout(pendingAdvanceTimer);
       pendingAdvanceTimer = 0;
-      rackIdx = index;
+      levelIdx = index;
       rackStrokes = 0;
       shotInProgress = false;
       shotPocketed = 0;
       pendingScratch = false;
+      puzzleFailed = false;
+      failBanner.style.display = 'none';
       isAiming = false;
-      const spec = RACKS[index];
+      firstHitBallOrder = null;
+      shotRequiredOrder = null;
+
+      const lv = currentLevel();
+      const cuePos = lv.cueStart ?? { x: CUE_HOME_X, y: CUE_HOME_Y };
       balls = [
         {
           id: 0,
-          x: CUE_HOME_X,
-          y: CUE_HOME_Y,
+          order: 0,
+          x: cuePos.x,
+          y: cuePos.y,
           vx: 0,
           vy: 0,
+          spinX: 0,
+          spinY: 0,
+          english: 0,
           color: '#FFFDF9',
           accent: '#FFFFFF',
           label: '',
@@ -271,12 +428,16 @@ export const miniPoolApp: StationApp = {
           sinkX: 0,
           sinkY: 0,
         },
-        ...spec.balls.map((sb, i) => ({
+        ...lv.balls.map((sb, i) => ({
           id: i + 1,
+          order: sb.order,
           x: sb.x,
           y: sb.y,
           vx: 0,
           vy: 0,
+          spinX: 0,
+          spinY: 0,
+          english: 0,
           color: sb.color,
           accent: sb.accent,
           label: sb.label,
@@ -289,7 +450,7 @@ export const miniPoolApp: StationApp = {
         })),
       ];
       syncHud();
-      if (showTip) showToast(spec.tip);
+      if (showTip) showToast(lv.tip);
     }
 
     function closeCert(): void {
@@ -299,78 +460,52 @@ export const miniPoolApp: StationApp = {
       }
     }
 
-    function restartCampaign(): void {
-      closeCert();
-      totalStrokes = 0;
-      totalPocketed = 0;
-      bestCombo = 0;
-      clearedAll = false;
-      rackRecords = [];
-      particles = [];
-      texts = [];
-      loadRack(0, true);
-    }
-
-    function resize(): void {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = rect.width;
-      height = rect.height;
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      const outerW = TABLE_W + FRAME_THICKNESS * 2;
-      const outerH = TABLE_H + FRAME_THICKNESS * 2;
-      scale = Math.min((width - 8) / outerW, (height - 8) / outerH);
-      originX = (width - TABLE_W * scale) * 0.5;
-      originY = (height - TABLE_H * scale) * 0.5;
+    function saveProgress(): void {
+      safeSetJson<SavedProgress>(SAVE_KEY, {
+        clearedIds: [...clearedSet],
+        bestCombo,
+      });
     }
 
     function showCertificate(): void {
       if (certBackdrop) return;
       sfx.stamp();
-      if (clearedAll && (saved.bestTotalStrokes === null || totalStrokes < saved.bestTotalStrokes)) {
-        saved.bestTotalStrokes = totalStrokes;
-        safeSetJson(SAVE_KEY, saved);
-      }
+      saveProgress();
 
-      const rank = getRank(totalStrokes, clearedAll, bestCombo);
-      const rackSummary = rackRecords.length > 0 ? `（各台：${rackRecords.map((r) => `${r.strokes}杆`).join(' / ')}）` : '';
+      const rank = getRank(clearedSet.size, totalFouls, bestCombo);
       const backdrop = document.createElement('div');
       backdrop.className = 'mp-cert-backdrop';
       backdrop.innerHTML = `
         <div class="mp-cert-card">
           <div class="mp-cert-stamp">${rank.stamp}</div>
-          <span class="mp-cert-tag">迷你台球馆 · 段位证书</span>
+          <span class="mp-cert-tag">迷你台球馆 v2 · 段位证书</span>
           <h2 class="mp-cert-title">${rank.title}</h2>
-          <p class="mp-cert-comment">${rank.comment}${rackSummary}</p>
+          <p class="mp-cert-comment">${rank.comment}</p>
           <div class="mp-cert-stats">
-            <div class="mp-stat-box"><small>总击球杆数</small><strong>${totalStrokes} 杆</strong></div>
-            <div class="mp-stat-box"><small>已落袋彩球</small><strong>${totalPocketed} 颗</strong></div>
+            <div class="mp-stat-box"><small>已通关关卡</small><strong>${clearedSet.size} / ${LEVELS.length}</strong></div>
             <div class="mp-stat-box"><small>一杆最高连进</small><strong>${bestCombo} 颗</strong></div>
-            <div class="mp-stat-box"><small>历史最佳清台</small><strong>${saved.bestTotalStrokes !== null ? `${saved.bestTotalStrokes} 杆` : '待解锁'}</strong></div>
+            <div class="mp-stat-box"><small>累计落袋</small><strong>${totalPocketed} 颗</strong></div>
+            <div class="mp-stat-box"><small>累计击球</small><strong>${totalStrokes} 杆</strong></div>
           </div>
           <div class="mp-cert-actions">
-            <button type="button" class="mp-btn secondary" id="mp-cert-retry">再打一局</button>
+            <button type="button" class="mp-btn secondary" id="mp-cert-close">继续挑战</button>
             <button type="button" class="mp-btn primary" id="mp-cert-poster">保存段位海报</button>
           </div>
         </div>
       `;
 
-      backdrop.querySelector('#mp-cert-retry')!.addEventListener('click', () => {
+      backdrop.querySelector('#mp-cert-close')!.addEventListener('click', () => {
         sfx.click();
-        restartCampaign();
+        closeCert();
       });
 
       backdrop.querySelector('#mp-cert-poster')!.addEventListener('click', () => {
         sfx.click();
         const url = generatePosterDataUrl({
-          kicker: '一杆解压局 · 台球段位',
-          title: '迷你台球馆清台成绩单',
+          kicker: '一杆解压局 v2 · 段位证书',
+          title: '迷你台球馆通关成绩单',
           headline: rank.title,
-          subtitle: clearedAll ? `3 台总计 ${totalStrokes} 杆清空` : `已落袋 ${totalPocketed} 颗彩球`,
+          subtitle: `已征服 ${clearedSet.size} / ${LEVELS.length} 道台球挑战`,
           stampText: rank.stamp,
           stampColor: '#D94136',
           bgTop: '#EAF5F1',
@@ -378,15 +513,14 @@ export const miniPoolApp: StationApp = {
           accent: '#1B7A69',
           ink: '#2B211A',
           stats: [
-            { label: '总击球杆数', value: `${totalStrokes} 杆`, highlight: true },
+            { label: '已通关关卡', value: `${clearedSet.size} / ${LEVELS.length}`, highlight: true },
             { label: '一杆最高连进', value: `${bestCombo} 颗` },
             { label: '累计落袋', value: `${totalPocketed} 颗` },
-            { label: '历史最佳清台', value: saved.bestTotalStrokes !== null ? `${saved.bestTotalStrokes} 杆` : '--' },
+            { label: '累计击球', value: `${totalStrokes} 杆` },
           ],
           comment: rank.comment,
-          footerCta: '评论区晒出你的清台杆数，看看谁才是杆王',
+          footerCta: '评论区晒出你的通关数，看看谁能过右塞残局',
           customDraw: (pctx, x, y, w, h) => {
-            // Mini pool table illustration inside poster
             const tw = w - 120;
             const th = h - 44;
             const tx = x + 60;
@@ -413,11 +547,28 @@ export const miniPoolApp: StationApp = {
             });
           },
         });
-        ctx.openPosterPreview(url, `mini-pool-${totalStrokes}.png`, '台球段位证书海报');
+        ctx.openPosterPreview(url, `mini-pool-v2-${clearedSet.size}.png`, '台球段位证书海报');
       });
 
       certBackdrop = backdrop;
       root.appendChild(backdrop);
+    }
+
+    function resize(): void {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = rect.width;
+      height = rect.height;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const outerW = TABLE_W + FRAME_THICKNESS * 2;
+      const outerH = TABLE_H + FRAME_THICKNESS * 2;
+      scale = Math.min((width - 6) / outerW, (height - 6) / outerH);
+      originX = (width - TABLE_W * scale) * 0.5;
+      originY = (height - TABLE_H * scale) * 0.5;
     }
 
     function getAimVector(): { dirX: number; dirY: number; pull: number; power: number } {
@@ -430,8 +581,9 @@ export const miniPoolApp: StationApp = {
     }
 
     const onPointerDown = (e: PointerEvent) => {
-      if (shotInProgress || pendingAdvanceTimer || certBackdrop) return;
+      if (shotInProgress || pendingAdvanceTimer || certBackdrop || puzzleFailed) return;
       if (getCue().pocketed) return;
+      spinPopover.classList.remove('open');
       isAiming = true;
       const rect = canvas.getBoundingClientRect();
       dragAnchor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -439,7 +591,7 @@ export const miniPoolApp: StationApp = {
       try {
         canvas.setPointerCapture(e.pointerId);
       } catch {
-        // Ignore capture failure
+        // ignore
       }
     };
 
@@ -453,24 +605,23 @@ export const miniPoolApp: StationApp = {
       if (!isAiming) return;
       isAiming = false;
       const { dirX, dirY, pull, power } = getAimVector();
-      if (pull < MIN_PULL_PX) {
-        return;
-      }
+      if (pull < MIN_PULL_PX) return;
+
+      // Save pre-shot snapshot in case an ordered-mode foul requires rolling back pocketed ball
+      preShotSnapshot = new Map(balls.map((b) => [b.id, { x: b.x, y: b.y }]));
+      firstHitBallOrder = null;
+      shotRequiredOrder = currentLevel().ordered ? getRequiredOrder() : null;
+
       const cue = getCue();
-      const speed = Math.max(115, MAX_SHOT_SPEED * (0.14 + power * 0.86));
-      cue.vx = dirX * speed;
-      cue.vy = dirY * speed;
+      strikeCueBall(cue, dirX, dirY, power, tipX, tipY);
+
       totalStrokes += 1;
       rackStrokes += 1;
       shotPocketed = 0;
       shotInProgress = true;
       sfx.cueStrike(power);
       haptic(Math.round(8 + power * 14));
-      spawnBurst(particles, cue.x, cue.y, '#FFFFFF', 5, {
-        speed: 75,
-        gravity: 0,
-        size: 3.5,
-      });
+      spawnBurst(particles, cue.x, cue.y, '#FFFFFF', 5, { speed: 80, gravity: 0, size: 3.5 });
       syncHud();
     };
 
@@ -483,116 +634,19 @@ export const miniPoolApp: StationApp = {
 
     resetBtn.addEventListener('click', () => {
       sfx.click();
-      loadRack(rackIdx, false);
-      showToast('已重新摆球，继续解压～');
+      loadLevel(levelIdx, false);
+      showToast('已重新摆球，再试一杆～');
+    });
+
+    failRetryBtn.addEventListener('click', () => {
+      sfx.click();
+      loadLevel(levelIdx, false);
     });
 
     certBtn.addEventListener('click', () => {
       sfx.click();
       showCertificate();
     });
-
-    function drawTable(): void {
-      const outerX = -FRAME_THICKNESS;
-      const outerY = -FRAME_THICKNESS;
-      const outerW = TABLE_W + FRAME_THICKNESS * 2;
-      const outerH = TABLE_H + FRAME_THICKNESS * 2;
-
-      // Ground drop shadow
-      gctx.fillStyle = 'rgba(43, 33, 26, 0.2)';
-      gctx.beginPath();
-      roundRectPath(outerX, outerY + 6, outerW, outerH, 22);
-      gctx.fill();
-
-      // Walnut outer frame
-      const fg = gctx.createLinearGradient(outerX, outerY, outerX + outerW, outerY + outerH);
-      fg.addColorStop(0, '#7E4D31');
-      fg.addColorStop(0.5, '#643921');
-      fg.addColorStop(1, '#4C2A17');
-      gctx.fillStyle = fg;
-      gctx.beginPath();
-      roundRectPath(outerX, outerY, outerW, outerH, 20);
-      gctx.fill();
-      gctx.strokeStyle = '#331C0F';
-      gctx.lineWidth = 2;
-      gctx.stroke();
-
-      // Brass corner brackets
-      gctx.fillStyle = '#DFB358';
-      const cSz = 26;
-      const corners = [
-        [outerX, outerY],
-        [outerX + outerW - cSz, outerY],
-        [outerX, outerY + outerH - cSz],
-        [outerX + outerW - cSz, outerY + outerH - cSz],
-      ];
-      for (const [cx, cy] of corners) {
-        gctx.fillRect(cx + 2, cy + 2, cSz - 4, cSz - 4);
-      }
-
-      // Inner dark cushion border
-      gctx.fillStyle = '#114F43';
-      gctx.beginPath();
-      roundRectPath(-5, -5, TABLE_W + 10, TABLE_H + 10, 8);
-      gctx.fill();
-
-      // Emerald velvet felt surface
-      const feltGrad = gctx.createRadialGradient(
-        TABLE_W * 0.5,
-        TABLE_H * 0.4,
-        24,
-        TABLE_W * 0.5,
-        TABLE_H * 0.5,
-        TABLE_H * 0.72,
-      );
-      feltGrad.addColorStop(0, '#27917D');
-      feltGrad.addColorStop(1, '#166758');
-      gctx.fillStyle = feltGrad;
-      gctx.fillRect(0, 0, TABLE_W, TABLE_H);
-
-      // Subtle baulk line & head spot
-      gctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-      gctx.lineWidth = 1.2;
-      gctx.beginPath();
-      gctx.moveTo(0, CUE_HOME_Y);
-      gctx.lineTo(TABLE_W, CUE_HOME_Y);
-      gctx.stroke();
-      gctx.beginPath();
-      gctx.arc(CUE_HOME_X, CUE_HOME_Y, 26, Math.PI, 0, false);
-      gctx.stroke();
-
-      gctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
-      gctx.beginPath();
-      gctx.arc(CUE_HOME_X, CUE_HOME_Y, 2.5, 0, Math.PI * 2);
-      gctx.arc(TABLE_W / 2, 128, 2.5, 0, Math.PI * 2);
-      gctx.fill();
-
-      // Diamond rail sights
-      gctx.fillStyle = 'rgba(244, 214, 146, 0.85)';
-      [0.25, 0.75].forEach((t) => {
-        gctx.beginPath();
-        gctx.arc(-9, TABLE_H * t, 2, 0, Math.PI * 2);
-        gctx.arc(TABLE_W + 9, TABLE_H * t, 2, 0, Math.PI * 2);
-        gctx.fill();
-      });
-      [0.33, 0.67].forEach((t) => {
-        gctx.beginPath();
-        gctx.arc(TABLE_W * t, -9, 2, 0, Math.PI * 2);
-        gctx.arc(TABLE_W * t, TABLE_H + 9, 2, 0, Math.PI * 2);
-        gctx.fill();
-      });
-
-      // 6 pockets with leather rim
-      for (const p of POCKETS) {
-        gctx.beginPath();
-        gctx.arc(p.x, p.y, p.captureR - 1, 0, Math.PI * 2);
-        gctx.fillStyle = '#0D1A17';
-        gctx.fill();
-        gctx.strokeStyle = '#B88B4A';
-        gctx.lineWidth = 2;
-        gctx.stroke();
-      }
-    }
 
     function roundRectPath(x: number, y: number, w: number, h: number, r: number): void {
       gctx.moveTo(x + r, y);
@@ -607,7 +661,100 @@ export const miniPoolApp: StationApp = {
       gctx.closePath();
     }
 
-    function drawBall(b: Ball): void {
+    function drawTable(): void {
+      const outerX = -FRAME_THICKNESS;
+      const outerY = -FRAME_THICKNESS;
+      const outerW = TABLE_W + FRAME_THICKNESS * 2;
+      const outerH = TABLE_H + FRAME_THICKNESS * 2;
+
+      gctx.fillStyle = 'rgba(43, 33, 26, 0.22)';
+      gctx.beginPath();
+      roundRectPath(outerX, outerY + 6, outerW, outerH, 22);
+      gctx.fill();
+
+      const fg = gctx.createLinearGradient(outerX, outerY, outerX + outerW, outerY + outerH);
+      fg.addColorStop(0, '#7E4D31');
+      fg.addColorStop(0.5, '#643921');
+      fg.addColorStop(1, '#4C2A17');
+      gctx.fillStyle = fg;
+      gctx.beginPath();
+      roundRectPath(outerX, outerY, outerW, outerH, 20);
+      gctx.fill();
+      gctx.strokeStyle = '#331C0F';
+      gctx.lineWidth = 2;
+      gctx.stroke();
+
+      gctx.fillStyle = '#DFB358';
+      const cSz = 26;
+      [
+        [outerX, outerY],
+        [outerX + outerW - cSz, outerY],
+        [outerX, outerY + outerH - cSz],
+        [outerX + outerW - cSz, outerY + outerH - cSz],
+      ].forEach(([cx, cy]) => gctx.fillRect(cx + 2, cy + 2, cSz - 4, cSz - 4));
+
+      gctx.fillStyle = '#114F43';
+      gctx.beginPath();
+      roundRectPath(-5, -5, TABLE_W + 10, TABLE_H + 10, 8);
+      gctx.fill();
+
+      const feltGrad = gctx.createRadialGradient(
+        TABLE_W * 0.5,
+        TABLE_H * 0.4,
+        24,
+        TABLE_W * 0.5,
+        TABLE_H * 0.5,
+        TABLE_H * 0.72,
+      );
+      feltGrad.addColorStop(0, '#27917D');
+      feltGrad.addColorStop(1, '#166758');
+      gctx.fillStyle = feltGrad;
+      gctx.fillRect(0, 0, TABLE_W, TABLE_H);
+
+      gctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      gctx.lineWidth = 1.2;
+      gctx.beginPath();
+      gctx.moveTo(0, CUE_HOME_Y);
+      gctx.lineTo(TABLE_W, CUE_HOME_Y);
+      gctx.stroke();
+      gctx.beginPath();
+      gctx.arc(CUE_HOME_X, CUE_HOME_Y, 26, Math.PI, 0, false);
+      gctx.stroke();
+
+      gctx.fillStyle = 'rgba(244, 214, 146, 0.85)';
+      [0.25, 0.75].forEach((t) => {
+        gctx.beginPath();
+        gctx.arc(-9, TABLE_H * t, 2, 0, Math.PI * 2);
+        gctx.arc(TABLE_W + 9, TABLE_H * t, 2, 0, Math.PI * 2);
+        gctx.fill();
+      });
+      [0.33, 0.67].forEach((t) => {
+        gctx.beginPath();
+        gctx.arc(TABLE_W * t, -9, 2, 0, Math.PI * 2);
+        gctx.arc(TABLE_W * t, TABLE_H + 9, 2, 0, Math.PI * 2);
+        gctx.fill();
+      });
+
+      for (const p of POCKETS) {
+        gctx.beginPath();
+        gctx.arc(p.x, p.y, p.captureR - 1, 0, Math.PI * 2);
+        gctx.fillStyle = '#0D1A17';
+        gctx.fill();
+        gctx.strokeStyle = '#B88B4A';
+        gctx.lineWidth = 2;
+        gctx.stroke();
+      }
+    }
+
+    function shadeHex(hex: string, amt: number): string {
+      const num = parseInt(hex.slice(1), 16);
+      const r = Math.max(0, Math.min(255, ((num >> 16) & 255) + amt));
+      const g = Math.max(0, Math.min(255, ((num >> 8) & 255) + amt));
+      const b = Math.max(0, Math.min(255, (num & 255) + amt));
+      return `rgb(${r},${g},${b})`;
+    }
+
+    function drawBall(b: Ball, requiredOrder: number | null): void {
       let x = b.x;
       let y = b.y;
       let r = BALL_R;
@@ -625,13 +772,21 @@ export const miniPoolApp: StationApp = {
       gctx.save();
       gctx.globalAlpha = alpha;
 
-      // Cast shadow on felt
+      // Highlight ring on next target ball in Ordered tier
+      if (!b.isCue && !b.pocketed && requiredOrder !== null && b.order === requiredOrder) {
+        const pulse = (Math.sin(elapsed * 5.2) + 1) * 0.5;
+        gctx.strokeStyle = `rgba(255, 224, 102, ${0.55 + pulse * 0.45})`;
+        gctx.lineWidth = 2.6;
+        gctx.beginPath();
+        gctx.arc(x, y, r + 3.5 + pulse * 2.5, 0, Math.PI * 2);
+        gctx.stroke();
+      }
+
       gctx.beginPath();
       gctx.arc(x + 2.2, y + 3.4, r * 0.96, 0, Math.PI * 2);
       gctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
       gctx.fill();
 
-      // Sphere gradient
       const bg = gctx.createRadialGradient(x - r * 0.34, y - r * 0.36, r * 0.08, x, y, r);
       bg.addColorStop(0, '#FFFFFF');
       bg.addColorStop(0.28, b.color);
@@ -641,7 +796,6 @@ export const miniPoolApp: StationApp = {
       gctx.fillStyle = bg;
       gctx.fill();
 
-      // Number circle for object balls
       if (!b.isCue) {
         gctx.beginPath();
         gctx.arc(x, y, r * 0.46, 0, Math.PI * 2);
@@ -662,21 +816,18 @@ export const miniPoolApp: StationApp = {
           gctx.stroke();
         }
       } else if (!shotInProgress && !isAiming && !b.pocketed) {
-        // Gentle inviting pulse halo around cue ball when ready
         const pulse = (Math.sin(elapsed * 4.2) + 1) * 0.5;
-        gctx.strokeStyle = `rgba(255, 255, 255, ${0.28 + pulse * 0.42})`;
+        gctx.strokeStyle = `rgba(255, 255, 255, ${0.28 + pulse * 0.4})`;
         gctx.lineWidth = 1.8;
         gctx.beginPath();
-        gctx.arc(x, y, r + 3 + pulse * 3.5, 0, Math.PI * 2);
+        gctx.arc(x, y, r + 3 + pulse * 3, 0, Math.PI * 2);
         gctx.stroke();
       }
 
-      // Gloss highlight dot
       gctx.beginPath();
       gctx.arc(x - r * 0.34, y - r * 0.34, r * 0.2, 0, Math.PI * 2);
       gctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
       gctx.fill();
-
       gctx.restore();
     }
 
@@ -685,7 +836,6 @@ export const miniPoolApp: StationApp = {
       if (!isAiming || cue.pocketed) return;
       const { dirX, dirY, pull, power } = getAimVector();
       if (pull < MIN_PULL_PX) {
-        // Subtle cancel ring
         gctx.save();
         gctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
         gctx.lineWidth = 1.5;
@@ -697,10 +847,9 @@ export const miniPoolApp: StationApp = {
         return;
       }
 
-      const aim = computeAimPreview(cue, dirX, dirY, balls);
+      const aim = computeAimPreview(cue, dirX, dirY, balls, tipX, tipY);
 
       gctx.save();
-      // Main dashed cue aim line
       gctx.setLineDash([5, 5]);
       gctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
       gctx.lineWidth = 2;
@@ -710,59 +859,69 @@ export const miniPoolApp: StationApp = {
       gctx.stroke();
       gctx.setLineDash([]);
 
-      // Ghost ball indicator
       if (aim.hitType !== 'none') {
-        gctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+        gctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
         gctx.lineWidth = 1.6;
         gctx.beginPath();
         gctx.arc(aim.ghostX, aim.ghostY, BALL_R, 0, Math.PI * 2);
         gctx.stroke();
       }
 
-      // Target ball predicted path (gold!)
       if (aim.hitType === 'ball' && aim.targetDirX !== undefined && aim.targetDirY !== undefined && aim.hitBall) {
         gctx.strokeStyle = '#FFD166';
         gctx.lineWidth = 2.6;
         gctx.beginPath();
         gctx.moveTo(aim.hitBall.x, aim.hitBall.y);
-        gctx.lineTo(aim.hitBall.x + aim.targetDirX * 110, aim.hitBall.y + aim.targetDirY * 110);
+        gctx.lineTo(aim.hitBall.x + aim.targetDirX * 115, aim.hitBall.y + aim.targetDirY * 115);
         gctx.stroke();
 
-        // Cue tangent deflection stub
-        if (aim.deflectDirX !== undefined && aim.deflectDirY !== undefined && (Math.abs(aim.deflectDirX) > 0.05 || Math.abs(aim.deflectDirY) > 0.05)) {
-          gctx.strokeStyle = 'rgba(173, 240, 232, 0.72)';
-          gctx.lineWidth = 1.6;
+        // Cue ball post-hit path (visually shows follow/stun/draw!)
+        if (aim.cuePostDirX !== undefined && aim.cuePostDirY !== undefined && (Math.abs(aim.cuePostDirX) > 0.05 || Math.abs(aim.cuePostDirY) > 0.05)) {
+          gctx.strokeStyle = tipY < -0.25 ? '#7AE582' : tipY > 0.25 ? '#FF9F89' : 'rgba(173, 240, 232, 0.78)';
+          gctx.lineWidth = 2;
+          gctx.setLineDash([3, 3]);
           gctx.beginPath();
           gctx.moveTo(aim.ghostX, aim.ghostY);
-          gctx.lineTo(aim.ghostX + aim.deflectDirX * 42, aim.ghostY + aim.deflectDirY * 42);
+          gctx.lineTo(aim.ghostX + aim.cuePostDirX * 62, aim.ghostY + aim.cuePostDirY * 62);
           gctx.stroke();
+          gctx.setLineDash([]);
         }
       } else if (aim.hitType === 'rail' && aim.targetDirX !== undefined && aim.targetDirY !== undefined) {
-        gctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-        gctx.lineWidth = 1.8;
+        // Rail bounce preview line (visually bends with Left/Right English!)
+        gctx.strokeStyle = Math.abs(tipX) > 0.25 ? '#7AE582' : 'rgba(255, 255, 255, 0.65)';
+        gctx.lineWidth = Math.abs(tipX) > 0.25 ? 2.4 : 1.8;
         gctx.beginPath();
         gctx.moveTo(aim.ghostX, aim.ghostY);
-        gctx.lineTo(aim.ghostX + aim.targetDirX * 52, aim.ghostY + aim.targetDirY * 52);
+        gctx.lineTo(aim.ghostX + aim.targetDirX * 120, aim.ghostY + aim.targetDirY * 120);
         gctx.stroke();
       }
 
-      // Power ring around cue ball
-      const pColor = power < 0.45 ? '#7AE582' : power < 0.78 ? '#FFD166' : '#EE5A42';
+      // Power ring + % indicator
+      const pColor = power < 0.42 ? '#7AE582' : power < 0.76 ? '#FFD166' : '#EE5A42';
       gctx.strokeStyle = pColor;
-      gctx.lineWidth = 3.2;
+      gctx.lineWidth = 3.4;
       gctx.beginPath();
       gctx.arc(cue.x, cue.y, BALL_R + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.08, power));
       gctx.stroke();
 
-      // Wooden pool cue stick sliding back with power
+      gctx.fillStyle = '#FFFDF9';
+      gctx.font = '900 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      gctx.textAlign = 'center';
+      gctx.textBaseline = 'middle';
+      const labelY = Math.max(20, cue.y - BALL_R - 16);
+      gctx.fillStyle = 'rgba(43, 33, 26, 0.78)';
+      gctx.fillRect(cue.x - 26, labelY - 8, 52, 16);
+      gctx.fillStyle = pColor;
+      gctx.fillText(`${Math.round(power * 100)}%`, cue.x, labelY + 0.5);
+
+      // Wooden pool cue pulling back
       const offset = BALL_R + 7 + power * 42;
-      const cueLen = 118;
+      const cueLen = 114;
       const startX = cue.x - dirX * offset;
       const startY = cue.y - dirY * offset;
       const endX = startX - dirX * cueLen;
       const endY = startY - dirY * cueLen;
 
-      // Shadow
       gctx.strokeStyle = 'rgba(0,0,0,0.28)';
       gctx.lineWidth = 6.5;
       gctx.lineCap = 'round';
@@ -771,7 +930,6 @@ export const miniPoolApp: StationApp = {
       gctx.lineTo(endX + 2, endY + 4);
       gctx.stroke();
 
-      // Wood shaft
       gctx.strokeStyle = '#E8C592';
       gctx.lineWidth = 5;
       gctx.beginPath();
@@ -779,17 +937,13 @@ export const miniPoolApp: StationApp = {
       gctx.lineTo(endX, endY);
       gctx.stroke();
 
-      // Dark handle butt
-      const buttStartX = startX - dirX * 52;
-      const buttStartY = startY - dirY * 52;
       gctx.strokeStyle = '#4A2B18';
       gctx.lineWidth = 6.2;
       gctx.beginPath();
-      gctx.moveTo(buttStartX, buttStartY);
+      gctx.moveTo(startX - dirX * 50, startY - dirY * 50);
       gctx.lineTo(endX, endY);
       gctx.stroke();
 
-      // Blue chalk tip
       gctx.strokeStyle = '#3B78D8';
       gctx.lineWidth = 4.6;
       gctx.beginPath();
@@ -800,14 +954,6 @@ export const miniPoolApp: StationApp = {
       gctx.restore();
     }
 
-    function shadeHex(hex: string, amt: number): string {
-      const num = parseInt(hex.slice(1), 16);
-      const r = Math.max(0, Math.min(255, ((num >> 16) & 255) + amt));
-      const g = Math.max(0, Math.min(255, ((num >> 8) & 255) + amt));
-      const b = Math.max(0, Math.min(255, (num & 255) + amt));
-      return `rgb(${r},${g},${b})`;
-    }
-
     function frame(now: number): void {
       const dt = Math.min(0.035, Math.max(0.001, (now - lastFrame) / 1000));
       lastFrame = now;
@@ -816,31 +962,79 @@ export const miniPoolApp: StationApp = {
       if (shotInProgress) {
         const events = stepPhysics(balls, dt);
 
-        if (events.ballHits.length > 0 && now - lastClackAt > 42) {
-          const strongest = events.ballHits.reduce((a, b) => (b.intensity > a.intensity ? b : a));
-          sfx.clack(strongest.intensity);
-          lastClackAt = now;
-          if (strongest.intensity > 0.6) {
-            shakeTime = 0.06;
-            shakeAmp = strongest.intensity * 3;
+        if (events.ballHits.length > 0) {
+          // Record first object ball contacted by the cue ball for Ordered mode
+          if (firstHitBallOrder === null) {
+            const cueHit = events.ballHits.find((h) => h.aId === 0 || h.bId === 0);
+            if (cueHit) {
+              const otherId = cueHit.aId === 0 ? cueHit.bId : cueHit.aId;
+              const otherBall = balls.find((b) => b.id === otherId);
+              if (otherBall) firstHitBallOrder = otherBall.order;
+            }
           }
-          spawnBurst(particles, strongest.x, strongest.y, '#FFFFFF', 3, {
-            speed: 75,
-            gravity: 0,
-            size: 2.5,
-          });
+          if (now - lastClackAt > 40) {
+            const strongest = events.ballHits.reduce((a, b) => (b.intensity > a.intensity ? b : a));
+            sfx.clack(strongest.intensity);
+            lastClackAt = now;
+            if (strongest.intensity > 0.55) {
+              shakeTime = 0.06;
+              shakeAmp = strongest.intensity * 3;
+            }
+            spawnBurst(particles, strongest.x, strongest.y, '#FFFFFF', 3, {
+              speed: 75,
+              gravity: 0,
+              size: 2.5,
+            });
+          }
         }
 
         if (events.railHits.length > 0 && now - lastCushionAt > 65) {
           const strongest = events.railHits.reduce((a, b) => (b.intensity > a.intensity ? b : a));
           sfx.cushion(strongest.intensity);
           lastCushionAt = now;
+          if (strongest.englishUsed) {
+            texts.push({
+              x: Math.max(40, Math.min(TABLE_W - 40, strongest.x)),
+              y: Math.max(24, Math.min(TABLE_H - 24, strongest.y)),
+              vy: -32,
+              text: '加塞偏转!',
+              color: '#7AE582',
+              size: 12,
+              life: 0,
+              maxLife: 0.65,
+            });
+          }
         }
 
         for (const pBall of events.pocketed) {
+          const lv = currentLevel();
+          // Ordered mode foul check if hit wrong ball first
+          const wrongOrder =
+            Boolean(lv.ordered) &&
+            shotRequiredOrder !== null &&
+            firstHitBallOrder !== null &&
+            firstHitBallOrder !== shotRequiredOrder;
+
+          if (wrongOrder) {
+            // Return ball gently to pre-shot spot
+            const prev = preShotSnapshot.get(pBall.id);
+            pBall.pocketed = false;
+            pBall.sinkAnim = 0;
+            pBall.x = prev?.x ?? TABLE_W / 2;
+            pBall.y = prev?.y ?? TABLE_H / 2;
+            pBall.vx = 0;
+            pBall.vy = 0;
+            sfx.nope();
+            showToast(`犯规！需先撞 ${shotRequiredOrder} 号球`);
+            continue;
+          }
+
           shotPocketed += 1;
           totalPocketed += 1;
-          bestCombo = Math.max(bestCombo, shotPocketed);
+          if (shotPocketed > bestCombo) {
+            bestCombo = shotPocketed;
+            saveProgress();
+          }
           sfx.pocket(shotPocketed);
           haptic(18);
           spawnBurst(particles, pBall.sinkX, pBall.sinkY, pBall.isGold ? '#FFD166' : pBall.color, 12, {
@@ -866,11 +1060,19 @@ export const miniPoolApp: StationApp = {
         if (events.cueScratched) {
           pendingScratch = true;
           sfx.nope();
-          showToast('母球洗袋啦，自动归位继续打～');
+          showToast('母球洗袋，自动归位继续～');
         }
 
         if (!areBallsMoving(balls)) {
           shotInProgress = false;
+          const lv = currentLevel();
+
+          if (lv.ordered && shotRequiredOrder !== null && firstHitBallOrder !== shotRequiredOrder) {
+            totalFouls += 1;
+            if (firstHitBallOrder === null) showToast(`没撞到 ${shotRequiredOrder} 号球哦`);
+            else showToast(`犯规！本杆需先撞 ${shotRequiredOrder} 号球`);
+          }
+
           if (pendingScratch) {
             pendingScratch = false;
             const spot = findSafeCueSpot(balls);
@@ -881,37 +1083,46 @@ export const miniPoolApp: StationApp = {
             cue.y = spot.y;
             cue.vx = 0;
             cue.vy = 0;
+            cue.spinX = 0;
+            cue.spinY = 0;
+            cue.english = 0;
           }
-          if (remainingObjectBalls() === 0 && !pendingAdvanceTimer) {
-            rackRecords.push({ name: RACKS[rackIdx].name, strokes: rackStrokes });
+
+          const remCount = remainingObjectBalls().length;
+          if (remCount === 0 && !pendingAdvanceTimer) {
+            clearedSet.add(lv.id);
+            saveProgress();
             sfx.finish();
             texts.push({
               x: TABLE_W / 2,
-              y: TABLE_H / 2 - 20,
+              y: TABLE_H / 2 - 18,
               vy: -24,
-              text: `清台！${rackStrokes} 杆`,
+              text: `通关！${rackStrokes} 杆`,
               color: '#FFD166',
               size: 24,
               life: 0,
               maxLife: 1.0,
             });
-            if (rackIdx < RACKS.length - 1) {
+            if (levelIdx < LEVELS.length - 1) {
               pendingAdvanceTimer = window.setTimeout(() => {
-                loadRack(rackIdx + 1, true);
-              }, 850);
+                loadLevel(levelIdx + 1, true);
+              }, 900);
             } else {
-              clearedAll = true;
               pendingAdvanceTimer = window.setTimeout(() => {
                 pendingAdvanceTimer = 0;
                 showCertificate();
-              }, 850);
+              }, 900);
             }
+          } else if (lv.shotLimit !== undefined && rackStrokes >= lv.shotLimit && remCount > 0) {
+            puzzleFailed = true;
+            failBanner.style.display = 'flex';
+            sfx.nope();
           }
+
           syncHud();
         }
       }
 
-      // Advance sink animations
       for (const b of balls) {
         if (b.pocketed && b.sinkAnim < 1) {
           b.sinkAnim = Math.min(1, b.sinkAnim + dt * 4.5);
@@ -932,9 +1143,8 @@ export const miniPoolApp: StationApp = {
 
       drawTable();
       drawAimOverlay();
-      for (const b of balls) {
-        drawBall(b);
-      }
+      const reqOrd = currentLevel().ordered ? getRequiredOrder() : null;
+      for (const b of balls) drawBall(b, reqOrd);
       updateAndDrawParticles(gctx, particles, dt);
       updateAndDrawTexts(gctx, texts, dt);
       gctx.restore();
@@ -942,8 +1152,9 @@ export const miniPoolApp: StationApp = {
       rafId = requestAnimationFrame(frame);
     }
 
+    syncSpinUi();
     resize();
-    loadRack(0, true);
+    loadLevel(0, true);
     const ro = new ResizeObserver(() => resize());
     ro.observe(canvas);
     rafId = requestAnimationFrame(frame);

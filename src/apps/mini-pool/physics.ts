@@ -1,9 +1,9 @@
 export const TABLE_W = 256;
 export const TABLE_H = 420;
-export const BALL_R = 11.2;
+export const BALL_R = 11.0;
 export const CUE_HOME_X = TABLE_W / 2;
-export const CUE_HOME_Y = TABLE_H * 0.77;
-export const MAX_SHOT_SPEED = 760;
+export const CUE_HOME_Y = TABLE_H * 0.78;
+export const MAX_SHOT_SPEED = 1080;
 
 export interface Pocket {
   x: number;
@@ -15,17 +15,23 @@ export interface Pocket {
 
 export interface Ball {
   id: number;
+  /** Number used for sequential targeting (1, 2, 3...) */
+  order: number;
   x: number;
   y: number;
   vx: number;
   vy: number;
+  /** Longitudinal spin vector (px/s equivalent) for follow/draw */
+  spinX: number;
+  spinY: number;
+  /** Sidespin / English in [-1, 1] scaled by power (+ = right english, - = left english) */
+  english: number;
   color: string;
   accent: string;
   label: string;
   isCue: boolean;
   isGold: boolean;
   pocketed: boolean;
-  /** Shrink animation when falling into a pocket (0 -> 1) */
   sinkAnim: number;
   sinkX: number;
   sinkY: number;
@@ -39,8 +45,8 @@ export interface Segment {
 }
 
 export interface PhysicsEvents {
-  ballHits: { x: number; y: number; intensity: number }[];
-  railHits: { x: number; y: number; intensity: number }[];
+  ballHits: { x: number; y: number; intensity: number; aId: number; bId: number }[];
+  railHits: { x: number; y: number; intensity: number; englishUsed: boolean }[];
   pocketed: Ball[];
   cueScratched: boolean;
 }
@@ -51,43 +57,72 @@ export interface AimPreview {
   ghostY: number;
   targetDirX?: number;
   targetDirY?: number;
-  deflectDirX?: number;
-  deflectDirY?: number;
+  /** Cue ball predicted path after collision (accounts for follow/draw) */
+  cuePostDirX?: number;
+  cuePostDirY?: number;
   hitBall?: Ball;
 }
 
 export const POCKETS: Pocket[] = [
-  { x: 5, y: 5, captureR: 20, magnetR: 32, isSide: false },
-  { x: TABLE_W - 5, y: 5, captureR: 20, magnetR: 32, isSide: false },
-  { x: -1, y: TABLE_H / 2, captureR: 18.5, magnetR: 29, isSide: true },
-  { x: TABLE_W + 1, y: TABLE_H / 2, captureR: 18.5, magnetR: 29, isSide: true },
-  { x: 5, y: TABLE_H - 5, captureR: 20, magnetR: 32, isSide: false },
-  { x: TABLE_W - 5, y: TABLE_H - 5, captureR: 20, magnetR: 32, isSide: false },
+  { x: 5, y: 5, captureR: 20.5, magnetR: 33, isSide: false },
+  { x: TABLE_W - 5, y: 5, captureR: 20.5, magnetR: 33, isSide: false },
+  { x: -1, y: TABLE_H / 2, captureR: 19, magnetR: 30, isSide: true },
+  { x: TABLE_W + 1, y: TABLE_H / 2, captureR: 19, magnetR: 30, isSide: true },
+  { x: 5, y: TABLE_H - 5, captureR: 20.5, magnetR: 33, isSide: false },
+  { x: TABLE_W - 5, y: TABLE_H - 5, captureR: 20.5, magnetR: 33, isSide: false },
 ];
 
-const CORNER_GAP = 21;
-const SIDE_GAP = 19;
+const CORNER_GAP = 22;
+const SIDE_GAP = 19.5;
 
-/** Explicit inner rail segments leaving realistic openings for all 6 pockets */
 export const RAILS: Segment[] = [
-  // Top rail
   { ax: CORNER_GAP, ay: 0, bx: TABLE_W - CORNER_GAP, by: 0 },
-  // Bottom rail
   { ax: CORNER_GAP, ay: TABLE_H, bx: TABLE_W - CORNER_GAP, by: TABLE_H },
-  // Left upper & lower rails
   { ax: 0, ay: CORNER_GAP, bx: 0, by: TABLE_H / 2 - SIDE_GAP },
   { ax: 0, ay: TABLE_H / 2 + SIDE_GAP, bx: 0, by: TABLE_H - CORNER_GAP },
-  // Right upper & lower rails
   { ax: TABLE_W, ay: CORNER_GAP, bx: TABLE_W, by: TABLE_H / 2 - SIDE_GAP },
   { ax: TABLE_W, ay: TABLE_H / 2 + SIDE_GAP, bx: TABLE_W, by: TABLE_H - CORNER_GAP },
 ];
 
-const SUBSTEPS = 12;
-const BALL_RESTITUTION = 0.94;
-const RAIL_RESTITUTION = 0.84;
-const VISCOUS_FRICTION = 1.05;
-const ROLL_DRAG = 52;
-const STOP_SPEED = 5.5;
+// Tuned so green (~25%) rolls ~1 table length, yellow (~50%) ~2 lengths, red (100%) ~3 lengths
+const SUBSTEPS = 18;
+const BALL_RESTITUTION = 0.95;
+const RAIL_RESTITUTION = 0.86;
+const VISCOUS_FRICTION = 0.72;
+const ROLL_DRAG = 36;
+const STOP_SPEED = 5.0;
+
+export function shotSpeedFromPower(power: number): number {
+  const p = Math.max(0, Math.min(1, power));
+  return MAX_SHOT_SPEED * (0.18 + Math.pow(p, 0.85) * 0.82);
+}
+
+/** Strike cue ball with normalized tip offset: tipX in [-1,1] (L/R english), tipY in [-1,1] (-1=follow/top, +1=draw/bottom) */
+export function strikeCueBall(
+  cue: Ball,
+  dirX: number,
+  dirY: number,
+  power: number,
+  tipX: number,
+  tipY: number,
+): number {
+  const len = Math.hypot(dirX, dirY) || 1;
+  const ux = dirX / len;
+  const uy = dirY / len;
+  const speed = shotSpeedFromPower(power);
+  cue.vx = ux * speed;
+  cue.vy = uy * speed;
+
+  // Longitudinal follow / draw spin vector
+  const followFactor = -Math.max(-1, Math.min(1, tipY)) * 0.92;
+  cue.spinX = ux * speed * followFactor;
+  cue.spinY = uy * speed * followFactor;
+
+  // Lateral english scaled moderately by shot power
+  const strengthScale = 0.55 + Math.min(1, power) * 0.45;
+  cue.english = Math.max(-1, Math.min(1, tipX)) * strengthScale;
+  return speed;
+}
 
 export function areBallsMoving(balls: Ball[]): boolean {
   for (const b of balls) {
@@ -108,13 +143,12 @@ export function stepPhysics(balls: Ball[], rawDt: number): PhysicsEvents {
   };
 
   for (let s = 0; s < SUBSTEPS; s++) {
-    // 1. Integrate + subtle pocket funnel assist
+    // 1. Integrate + pocket funnel
     for (const b of balls) {
       if (b.pocketed) continue;
       b.x += b.vx * subDt;
       b.y += b.vy * subDt;
 
-      // Subtle magnetic pull when close to a pocket so near-misses feel juicy
       const spd = Math.hypot(b.vx, b.vy);
       if (spd > 6 && !b.isCue) {
         for (const p of POCKETS) {
@@ -122,34 +156,32 @@ export function stepPhysics(balls: Ball[], rawDt: number): PhysicsEvents {
           const dy = p.y - b.y;
           const dist = Math.hypot(dx, dy);
           if (dist < p.magnetR && dist > 1) {
-            const pull = ((p.magnetR - dist) / p.magnetR) * 440;
+            const pull = ((p.magnetR - dist) / p.magnetR) * 460;
             b.vx += (dx / dist) * pull * subDt;
             b.vy += (dy / dist) * pull * subDt;
           }
         }
       }
 
-      // Check pocket capture
       for (const p of POCKETS) {
-        const d = Math.hypot(b.x - p.x, b.y - p.y);
-        if (d < p.captureR) {
+        if (Math.hypot(b.x - p.x, b.y - p.y) < p.captureR) {
           b.pocketed = true;
           b.sinkAnim = 0.01;
           b.sinkX = p.x;
           b.sinkY = p.y;
           b.vx = 0;
           b.vy = 0;
-          if (b.isCue) {
-            events.cueScratched = true;
-          } else {
-            events.pocketed.push(b);
-          }
+          b.spinX = 0;
+          b.spinY = 0;
+          b.english = 0;
+          if (b.isCue) events.cueScratched = true;
+          else events.pocketed.push(b);
           break;
         }
       }
     }
 
-    // 2. Ball-to-ball elastic collisions
+    // 2. Ball-to-ball elastic collision + follow/draw/SIT transfer
     for (let i = 0; i < balls.length; i++) {
       const a = balls[i];
       if (a.pocketed) continue;
@@ -179,12 +211,41 @@ export function stepPhysics(balls: Ball[], rawDt: number): PhysicsEvents {
             a.vy -= jImp * ny;
             b.vx += jImp * nx;
             b.vy += jImp * ny;
-            const intensity = Math.min(1, Math.abs(vn) / 520);
-            if (intensity > 0.08) {
+
+            // Follow / Draw transfer on cue ball impact along collision normal
+            if (a.isCue) {
+              const sNorm = a.spinX * nx + a.spinY * ny;
+              a.vx += nx * sNorm * 0.58;
+              a.vy += ny * sNorm * 0.58;
+              // Slight spin-induced throw (SIT) on object ball
+              const tx = -ny;
+              const ty = nx;
+              b.vx += tx * a.english * Math.abs(vn) * 0.045;
+              b.vy += ty * a.english * Math.abs(vn) * 0.045;
+              a.spinX *= 0.22;
+              a.spinY *= 0.22;
+              a.english *= 0.68;
+            } else if (b.isCue) {
+              const sNorm = -(b.spinX * nx + b.spinY * ny);
+              b.vx -= nx * sNorm * 0.58;
+              b.vy -= ny * sNorm * 0.58;
+              const tx = -ny;
+              const ty = nx;
+              a.vx -= tx * b.english * Math.abs(vn) * 0.045;
+              a.vy -= ty * b.english * Math.abs(vn) * 0.045;
+              b.spinX *= 0.22;
+              b.spinY *= 0.22;
+              b.english *= 0.68;
+            }
+
+            const intensity = Math.min(1, Math.abs(vn) / 680);
+            if (intensity > 0.06) {
               events.ballHits.push({
                 x: (a.x + b.x) * 0.5,
                 y: (a.y + b.y) * 0.5,
                 intensity,
+                aId: a.id,
+                bId: b.id,
               });
             }
           }
@@ -192,7 +253,7 @@ export function stepPhysics(balls: Ball[], rawDt: number): PhysicsEvents {
       }
     }
 
-    // 3. Ball-to-rail segment collisions (handles rounded pocket jaws cleanly)
+    // 3. Ball-to-rail collisions with universal English (sidespin) angle shift
     for (const b of balls) {
       if (b.pocketed) continue;
       for (const seg of RAILS) {
@@ -209,22 +270,37 @@ export function stepPhysics(balls: Ball[], rawDt: number): PhysicsEvents {
           const dist = Math.sqrt(distSq);
           const nx = dx / dist;
           const ny = dy / dist;
-          const overlap = BALL_R - dist;
-          b.x += nx * overlap;
-          b.y += ny * overlap;
+          b.x += nx * (BALL_R - dist);
+          b.y += ny * (BALL_R - dist);
+
           const vn = b.vx * nx + b.vy * ny;
           if (vn < 0) {
+            const impactSpd = Math.abs(vn);
             b.vx -= (1 + RAIL_RESTITUTION) * vn * nx;
             b.vy -= (1 + RAIL_RESTITUTION) * vn * ny;
-            const intensity = Math.min(1, Math.abs(vn) / 480);
-            if (intensity > 0.12) {
-              events.railHits.push({ x: cx, y: cy, intensity });
+
+            // Universal shooter's right vector: top rail n=(0,1) -> rightVec=(1,0)
+            let englishUsed = false;
+            if (Math.abs(b.english) > 0.05) {
+              const rx = ny;
+              const ry = -nx;
+              const kick = b.english * Math.max(90, impactSpd * 0.56);
+              b.vx += rx * kick;
+              b.vy += ry * kick;
+              b.english *= 0.42;
+              englishUsed = true;
+            }
+            b.spinX *= 0.65;
+            b.spinY *= 0.65;
+
+            const intensity = Math.min(1, impactSpd / 600);
+            if (intensity > 0.1) {
+              events.railHits.push({ x: cx, y: cy, intensity, englishUsed });
             }
           }
         }
       }
 
-      // Hard outer safety clamp so no ball can ever escape viewport bounds
       if (b.x < -14 || b.x > TABLE_W + 14 || b.y < -14 || b.y > TABLE_H + 14) {
         b.x = Math.max(BALL_R, Math.min(TABLE_W - BALL_R, b.x));
         b.y = Math.max(BALL_R, Math.min(TABLE_H - BALL_R, b.y));
@@ -234,17 +310,26 @@ export function stepPhysics(balls: Ball[], rawDt: number): PhysicsEvents {
     }
   }
 
-  // 4. Rolling friction once per outer frame
+  // 4. Cloth friction & gradual spin decay once per frame
   const damp = Math.exp(-VISCOUS_FRICTION * dt);
+  const spinDamp = Math.exp(-0.42 * dt);
+  const engDamp = Math.exp(-0.28 * dt);
   for (const b of balls) {
     if (b.pocketed) continue;
     b.vx *= damp;
     b.vy *= damp;
+    b.spinX *= spinDamp;
+    b.spinY *= spinDamp;
+    b.english *= engDamp;
+
     const spd = Math.hypot(b.vx, b.vy);
     const nextSpd = Math.max(0, spd - ROLL_DRAG * dt);
     if (nextSpd <= STOP_SPEED) {
       b.vx = 0;
       b.vy = 0;
+      b.spinX = 0;
+      b.spinY = 0;
+      b.english = 0;
     } else if (spd > 0) {
       const ratio = nextSpd / spd;
       b.vx *= ratio;
@@ -255,17 +340,17 @@ export function stepPhysics(balls: Ball[], rawDt: number): PhysicsEvents {
   return events;
 }
 
-/** Analytical ghost-ball raycast for dual aiming guideline */
+/** Analytical ghost-ball aiming raycast including spin/english directional preview */
 export function computeAimPreview(
   cue: Ball,
   dirX: number,
   dirY: number,
   balls: Ball[],
+  tipX = 0,
+  tipY = 0,
 ): AimPreview {
   const len = Math.hypot(dirX, dirY);
-  if (len < 1e-4) {
-    return { hitType: 'none', ghostX: cue.x, ghostY: cue.y };
-  }
+  if (len < 1e-4) return { hitType: 'none', ghostX: cue.x, ghostY: cue.y };
   const ux = dirX / len;
   const uy = dirY / len;
 
@@ -273,7 +358,6 @@ export function computeAimPreview(
   let hitType: 'ball' | 'rail' | 'none' = 'none';
   let hitBall: Ball | undefined;
 
-  // Check ray vs inner box walls for fallback ghost point
   const minX = BALL_R;
   const maxX = TABLE_W - BALL_R;
   const minY = BALL_R;
@@ -290,7 +374,6 @@ export function computeAimPreview(
     }
   }
 
-  // Check ray vs every active object ball (sphere of radius 2*BALL_R)
   const hitR = BALL_R * 2;
   const hitRSq = hitR * hitR;
   for (const b of balls) {
@@ -301,8 +384,7 @@ export function computeAimPreview(
     if (proj <= 0) continue;
     const perpSq = fx * fx + fy * fy - proj * proj;
     if (perpSq >= hitRSq) continue;
-    const thc = Math.sqrt(hitRSq - perpSq);
-    const t = proj - thc;
+    const t = proj - Math.sqrt(hitRSq - perpSq);
     if (t > 0 && t < bestT) {
       bestT = t;
       hitType = 'ball';
@@ -324,58 +406,73 @@ export function computeAimPreview(
     const targetDirX = tdx / tLen;
     const targetDirY = tdy / tLen;
 
-    // Orthogonal cue deflection tangent vector
+    // Tangent deflection + follow/draw push along impact normal
     const dot = ux * targetDirX + uy * targetDirY;
-    let defX = ux - dot * targetDirX;
-    let defY = uy - dot * targetDirY;
-    const dLen = Math.hypot(defX, defY);
-    if (dLen > 0.05) {
-      defX /= dLen;
-      defY /= dLen;
+    const tanX = ux - dot * targetDirX;
+    const tanY = uy - dot * targetDirY;
+    const spinPush = -tipY * 0.62 * Math.max(0.25, dot);
+    let postX = tanX + targetDirX * spinPush;
+    let postY = tanY + targetDirY * spinPush;
+    const pLen = Math.hypot(postX, postY);
+    if (pLen > 0.05) {
+      postX /= pLen;
+      postY /= pLen;
     } else {
-      defX = 0;
-      defY = 0;
+      postX = 0;
+      postY = 0;
     }
+
     return {
       hitType: 'ball',
       ghostX,
       ghostY,
       targetDirX,
       targetDirY,
-      deflectDirX: defX,
-      deflectDirY: defY,
+      cuePostDirX: postX,
+      cuePostDirY: postY,
       hitBall,
     };
   }
 
-  // Rail reflection stub
-  let rdx = ux;
-  let rdy = uy;
-  if (Math.abs(ghostX - minX) < 1.2 || Math.abs(ghostX - maxX) < 1.2) {
-    rdx = -ux;
-  } else {
-    rdy = -uy;
+  // Rail bounce with English bias preview
+  let nx = 0;
+  let ny = 0;
+  if (Math.abs(ghostX - minX) < 1.5) nx = 1;
+  else if (Math.abs(ghostX - maxX) < 1.5) nx = -1;
+  else if (Math.abs(ghostY - minY) < 1.5) ny = 1;
+  else ny = -1;
+
+  const vn = ux * nx + uy * ny;
+  let rdx = ux - (1 + RAIL_RESTITUTION) * vn * nx;
+  let rdy = uy - (1 + RAIL_RESTITUTION) * vn * ny;
+  if (Math.abs(tipX) > 0.05) {
+    const rx = ny;
+    const ry = -nx;
+    const bias = tipX * Math.abs(vn) * 0.52;
+    rdx += rx * bias;
+    rdy += ry * bias;
   }
+  const rLen = Math.hypot(rdx, rdy) || 1;
   return {
     hitType: 'rail',
     ghostX,
     ghostY,
-    targetDirX: rdx,
-    targetDirY: rdy,
+    targetDirX: rdx / rLen,
+    targetDirY: rdy / rLen,
   };
 }
 
 export function findSafeCueSpot(balls: Ball[]): { x: number; y: number } {
   const candidates = [
     { x: CUE_HOME_X, y: CUE_HOME_Y },
-    { x: CUE_HOME_X - 36, y: CUE_HOME_Y },
-    { x: CUE_HOME_X + 36, y: CUE_HOME_Y },
-    { x: CUE_HOME_X, y: CUE_HOME_Y - 34 },
+    { x: CUE_HOME_X - 38, y: CUE_HOME_Y },
+    { x: CUE_HOME_X + 38, y: CUE_HOME_Y },
+    { x: CUE_HOME_X, y: CUE_HOME_Y - 38 },
     { x: CUE_HOME_X, y: CUE_HOME_Y + 34 },
   ];
   for (const c of candidates) {
     const blocked = balls.some(
-      (b) => !b.pocketed && !b.isCue && Math.hypot(b.x - c.x, b.y - c.y) < BALL_R * 2.2,
+      (b) => !b.pocketed && !b.isCue && Math.hypot(b.x - c.x, b.y - c.y) < BALL_R * 2.25,
     );
     if (!blocked) return c;
   }
