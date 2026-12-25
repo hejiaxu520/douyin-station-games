@@ -850,49 +850,53 @@ export const miniPoolApp: StationApp = {
       const aim = computeAimPreview(cue, dirX, dirY, balls, tipX, tipY);
 
       gctx.save();
-      gctx.setLineDash([5, 5]);
-      gctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      // Short main cue aim line (capped so long shots still require real aim judgment)
+      const ghostDist = Math.hypot(aim.ghostX - cue.x, aim.ghostY - cue.y);
+      const maxCueLine = 105;
+      const drawLen = aim.hitType === 'none' ? maxCueLine : Math.min(ghostDist, maxCueLine);
+      gctx.setLineDash([4, 5]);
+      gctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
       gctx.lineWidth = 2;
       gctx.beginPath();
       gctx.moveTo(cue.x, cue.y);
-      gctx.lineTo(aim.ghostX, aim.ghostY);
+      gctx.lineTo(cue.x + dirX * drawLen, cue.y + dirY * drawLen);
       gctx.stroke();
       gctx.setLineDash([]);
 
-      if (aim.hitType !== 'none') {
-        gctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
-        gctx.lineWidth = 1.6;
+      if (aim.hitType !== 'none' && ghostDist <= 185) {
+        gctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+        gctx.lineWidth = 1.4;
         gctx.beginPath();
         gctx.arc(aim.ghostX, aim.ghostY, BALL_R, 0, Math.PI * 2);
         gctx.stroke();
       }
 
-      if (aim.hitType === 'ball' && aim.targetDirX !== undefined && aim.targetDirY !== undefined && aim.hitBall) {
+      if (aim.hitType === 'ball' && ghostDist <= 185 && aim.targetDirX !== undefined && aim.targetDirY !== undefined && aim.hitBall) {
         gctx.strokeStyle = '#FFD166';
-        gctx.lineWidth = 2.6;
+        gctx.lineWidth = 2.4;
         gctx.beginPath();
         gctx.moveTo(aim.hitBall.x, aim.hitBall.y);
-        gctx.lineTo(aim.hitBall.x + aim.targetDirX * 115, aim.hitBall.y + aim.targetDirY * 115);
+        gctx.lineTo(aim.hitBall.x + aim.targetDirX * 34, aim.hitBall.y + aim.targetDirY * 34);
         gctx.stroke();
 
-        // Cue ball post-hit path (visually shows follow/stun/draw!)
+        // Short follow/stun/draw indicator stub
         if (aim.cuePostDirX !== undefined && aim.cuePostDirY !== undefined && (Math.abs(aim.cuePostDirX) > 0.05 || Math.abs(aim.cuePostDirY) > 0.05)) {
-          gctx.strokeStyle = tipY < -0.25 ? '#7AE582' : tipY > 0.25 ? '#FF9F89' : 'rgba(173, 240, 232, 0.78)';
-          gctx.lineWidth = 2;
+          gctx.strokeStyle = tipY < -0.25 ? '#7AE582' : tipY > 0.25 ? '#FF9F89' : 'rgba(173, 240, 232, 0.72)';
+          gctx.lineWidth = 1.8;
           gctx.setLineDash([3, 3]);
           gctx.beginPath();
           gctx.moveTo(aim.ghostX, aim.ghostY);
-          gctx.lineTo(aim.ghostX + aim.cuePostDirX * 62, aim.ghostY + aim.cuePostDirY * 62);
+          gctx.lineTo(aim.ghostX + aim.cuePostDirX * 26, aim.ghostY + aim.cuePostDirY * 26);
           gctx.stroke();
           gctx.setLineDash([]);
         }
-      } else if (aim.hitType === 'rail' && aim.targetDirX !== undefined && aim.targetDirY !== undefined) {
-        // Rail bounce preview line (visually bends with Left/Right English!)
-        gctx.strokeStyle = Math.abs(tipX) > 0.25 ? '#7AE582' : 'rgba(255, 255, 255, 0.65)';
-        gctx.lineWidth = Math.abs(tipX) > 0.25 ? 2.4 : 1.8;
+      } else if (aim.hitType === 'rail' && aim.targetDirX !== undefined && aim.targetDirY !== undefined && Math.abs(tipX) > 0.25) {
+        // Short rail bounce direction hint only when English is applied (no free full-table bank laser)
+        gctx.strokeStyle = 'rgba(122, 229, 130, 0.85)';
+        gctx.lineWidth = 2;
         gctx.beginPath();
         gctx.moveTo(aim.ghostX, aim.ghostY);
-        gctx.lineTo(aim.ghostX + aim.targetDirX * 120, aim.ghostY + aim.targetDirY * 120);
+        gctx.lineTo(aim.ghostX + aim.targetDirX * 38, aim.ghostY + aim.targetDirY * 38);
         gctx.stroke();
       }
 
