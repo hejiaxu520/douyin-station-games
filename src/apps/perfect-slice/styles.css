@@ -1,0 +1,343 @@
+.ps-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: max(66px, calc(env(safe-area-inset-top) + 56px)) 16px max(120px, calc(env(safe-area-inset-bottom) + 106px)) 16px;
+  gap: 8px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.78), transparent 44%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(218, 134, 88, 0.04) 0px,
+      rgba(218, 134, 88, 0.04) 18px,
+      transparent 18px,
+      transparent 36px
+    );
+}
+
+.ps-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ps-kicker {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #cf5c36;
+}
+
+.ps-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: #3a2a22;
+}
+
+.ps-step-pill {
+  font-size: 11px;
+  font-weight: 900;
+  color: #3a2a22;
+  background: rgba(255, 253, 249, 0.9);
+  border: 1.5px solid rgba(58, 42, 34, 0.14);
+  border-radius: 999px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.ps-target-card {
+  background: #fffdf9;
+  border: 2px solid #3a2a22;
+  border-radius: 18px;
+  padding: 8px 14px;
+  box-shadow: 0 3px 0 #3a2a22;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-right: 48px;
+}
+
+.ps-target-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ps-dessert-name {
+  font-size: 13px;
+  font-weight: 900;
+  color: #3a2a22;
+}
+
+.ps-dessert-tip {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(58, 42, 34, 0.62);
+}
+
+.ps-target-ratio {
+  background: #fff1dc;
+  border: 1.5px solid #d9822b;
+  color: #b45309;
+  border-radius: 12px;
+  padding: 4px 10px;
+  font-size: 16px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ps-stage-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 240px;
+  margin-right: 48px;
+  border-radius: 24px;
+  background: rgba(255, 252, 246, 0.72);
+  border: 2px solid rgba(58, 42, 34, 0.12);
+  box-shadow: inset 0 2px 14px rgba(255, 255, 255, 0.9), 0 12px 26px rgba(58, 42, 34, 0.08);
+  overflow: hidden;
+}
+
+.ps-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.ps-toast {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(58, 42, 34, 0.86);
+  color: #fffdf9;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 5px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  z-index: 6;
+}
+
+.ps-toast.visible {
+  opacity: 1;
+}
+
+.ps-round-dots {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  margin-right: 48px;
+  justify-content: center;
+}
+
+.ps-dot {
+  width: 24px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(58, 42, 34, 0.14);
+  transition: background 0.2s ease, width 0.2s ease;
+}
+
+.ps-dot.done {
+  background: #3aa17e;
+}
+
+.ps-dot.current {
+  background: #cf5c36;
+  width: 34px;
+}
+
+.ps-actions {
+  display: flex;
+  gap: 8px;
+  margin-right: 48px;
+}
+
+.ps-btn {
+  flex: 1;
+  appearance: none;
+  border: 2px solid #3a2a22;
+  border-radius: 14px;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #3a2a22;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, opacity 0.15s ease;
+}
+
+.ps-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #3a2a22;
+}
+
+.ps-btn.primary {
+  background: #cf5c36;
+  color: #fffdf9;
+}
+
+.ps-btn.secondary {
+  background: #fffdf9;
+  color: #3a2a22;
+}
+
+.ps-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Result certificate modal */
+.ps-cert-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background: rgba(58, 42, 34, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.ps-cert-card {
+  position: relative;
+  width: 100%;
+  max-width: 332px;
+  background: #fffdf9;
+  border: 2.5px solid #3a2a22;
+  border-radius: 26px;
+  padding: 20px 18px 16px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.26);
+  animation: popIn 0.28s cubic-bezier(0.22, 1.3, 0.36, 1);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ps-cert-tag {
+  align-self: flex-start;
+  background: #cf5c36;
+  color: #fffdf9;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.ps-cert-title {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 900;
+  color: #3a2a22;
+}
+
+.ps-cert-comment {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(58, 42, 34, 0.72);
+  line-height: 1.45;
+}
+
+.ps-cert-stamp {
+  position: absolute;
+  top: 22px;
+  right: 14px;
+  border: 3px solid #d94136;
+  color: #d94136;
+  border-radius: 10px;
+  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 900;
+  transform: rotate(-12deg);
+  animation: stampSlam 0.38s cubic-bezier(0.2, 1.4, 0.35, 1) forwards;
+  pointer-events: none;
+}
+
+.ps-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: #f8f2e9;
+  border-radius: 14px;
+  padding: 10px;
+}
+
+.ps-bar-row {
+  display: grid;
+  grid-template-columns: 74px 1fr 48px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #3a2a22;
+}
+
+.ps-bar-track {
+  height: 8px;
+  background: rgba(58, 42, 34, 0.1);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.ps-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #3aa17e;
+}
+
+.ps-bar-fill.warn {
+  background: #e08a24;
+}
+
+.ps-bar-fill.bad {
+  background: #d94136;
+}
+
+.ps-cert-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ps-stat-box {
+  background: #fff4e6;
+  border: 1.5px solid rgba(207, 92, 54, 0.22);
+  border-radius: 12px;
+  padding: 7px 8px;
+  text-align: center;
+}
+
+.ps-stat-box small {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(58, 42, 34, 0.58);
+}
+
+.ps-stat-box strong {
+  font-size: 17px;
+  font-weight: 900;
+  color: #cf5c36;
+}
+
+.ps-cert-actions {
+  display: flex;
+  gap: 8px;
+}

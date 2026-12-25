@@ -1,0 +1,23 @@
+{
+  "name": "douyin-station-kit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "build:bubble": "vite build --mode bubble",
+    "build:slice": "vite build --mode slice",
+    "build:pool": "vite build --mode pool",
+    "build:all": "npm run build && npm run build:bubble && npm run build:slice && npm run build:pool",
+    "preview": "vite preview --host"
+  },
+  "dependencies": {
+    "zzfx": "^1.4.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

@@ -1,0 +1,264 @@
+.mp-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: max(66px, calc(env(safe-area-inset-top) + 56px)) 16px max(120px, calc(env(safe-area-inset-bottom) + 106px)) 16px;
+  gap: 8px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 14% 12%, rgba(255, 255, 255, 0.72), transparent 44%),
+    radial-gradient(circle at 86% 85%, rgba(27, 122, 105, 0.09), transparent 48%);
+}
+
+.mp-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mp-kicker {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #1b7a69;
+}
+
+.mp-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: #2b211a;
+}
+
+.mp-rack-pill {
+  font-size: 11px;
+  font-weight: 900;
+  color: #1b7a69;
+  background: rgba(255, 253, 249, 0.92);
+  border: 1.5px solid rgba(27, 122, 105, 0.28);
+  border-radius: 999px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.mp-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-right: 48px;
+}
+
+.mp-metric {
+  background: rgba(255, 253, 249, 0.9);
+  border: 1.5px solid rgba(43, 33, 26, 0.12);
+  border-radius: 13px;
+  padding: 5px 8px;
+  text-align: center;
+  box-shadow: 0 3px 10px rgba(43, 33, 26, 0.05);
+}
+
+.mp-metric small {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(43, 33, 26, 0.54);
+}
+
+.mp-metric strong {
+  font-size: 16px;
+  font-weight: 900;
+  color: #2b211a;
+  font-variant-numeric: tabular-nums;
+}
+
+.mp-metric strong.accent {
+  color: #1b7a69;
+}
+
+.mp-table-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 240px;
+  margin-right: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mp-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.mp-toast {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(43, 33, 26, 0.88);
+  color: #fffdf9;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 5px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  z-index: 6;
+}
+
+.mp-toast.visible {
+  opacity: 1;
+}
+
+.mp-rack-label {
+  text-align: center;
+  margin-right: 48px;
+  font-size: 11px;
+  font-weight: 800;
+  color: rgba(43, 33, 26, 0.62);
+}
+
+.mp-actions {
+  display: flex;
+  gap: 8px;
+  margin-right: 48px;
+}
+
+.mp-btn {
+  flex: 1;
+  appearance: none;
+  border: 2px solid #2b211a;
+  border-radius: 14px;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #2b211a;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.mp-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #2b211a;
+}
+
+.mp-btn.primary {
+  background: #1b7a69;
+  color: #fffdf9;
+}
+
+.mp-btn.secondary {
+  background: #fffdf9;
+  color: #2b211a;
+}
+
+/* Result certificate modal */
+.mp-cert-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background: rgba(26, 36, 32, 0.74);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.mp-cert-card {
+  position: relative;
+  width: 100%;
+  max-width: 332px;
+  background: #fffdf9;
+  border: 2.5px solid #2b211a;
+  border-radius: 26px;
+  padding: 20px 18px 16px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+  animation: popIn 0.26s cubic-bezier(0.22, 1.3, 0.36, 1);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mp-cert-tag {
+  align-self: flex-start;
+  background: #1b7a69;
+  color: #fffdf9;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.mp-cert-title {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 900;
+  color: #2b211a;
+}
+
+.mp-cert-comment {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(43, 33, 26, 0.72);
+  line-height: 1.45;
+}
+
+.mp-cert-stamp {
+  position: absolute;
+  top: 22px;
+  right: 14px;
+  border: 3px solid #d94136;
+  color: #d94136;
+  border-radius: 10px;
+  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 900;
+  transform: rotate(-12deg);
+  animation: stampSlam 0.38s cubic-bezier(0.2, 1.4, 0.35, 1) forwards;
+  pointer-events: none;
+}
+
+.mp-cert-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mp-stat-box {
+  background: #edf6f3;
+  border: 1.5px solid rgba(27, 122, 105, 0.22);
+  border-radius: 12px;
+  padding: 8px;
+  text-align: center;
+}
+
+.mp-stat-box small {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(43, 33, 26, 0.56);
+}
+
+.mp-stat-box strong {
+  font-size: 17px;
+  font-weight: 900;
+  color: #1b7a69;
+}
+
+.mp-cert-actions {
+  display: flex;
+  gap: 8px;
+}
